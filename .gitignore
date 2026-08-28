@@ -1,0 +1,8 @@
+# MQTT secrets and broker runtime files - never commit these
+mqtt/.env
+mqtt/mosquitto/config/passwd
+mqtt/mosquitto/data/
+mqtt/mosquitto/log/
+
+__pycache__/
+*.pyc
