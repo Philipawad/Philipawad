@@ -4,12 +4,18 @@
 #   ./03-optimize.sh                 # rekommenderade inställningar
 #   ./03-optimize.sh --spotlight-av  # stäng även av Spotlight-indexering
 #
-# Allt som görs här går att ångra – längst ner i skriptet står hur.
+# Skriptet frågar innan varje känslig ändring, och en ångra-lathund skrivs ut
+# längst ner (den täcker alla ändringar skriptet gör).
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "$SCRIPT_DIR/lib/common.sh"
 
 require_macos
+
+if [ "$DRY_RUN" = "1" ]; then
+  err "03-optimize.sh stöder inte torrkörning (DRY_RUN) – skriptet frågar i stället innan varje känslig ändring."
+  exit 1
+fi
 
 SPOTLIGHT_AV=0
 case "${1:-}" in
@@ -67,7 +73,10 @@ echo
 # --- 4. Spotlight (valfritt) -------------------------------------------------
 if [ "$SPOTLIGHT_AV" = "1" ]; then
   log "4. Stänger av Spotlight-indexering (du valde --spotlight-av)"
-  sudo mdutil -a -i off >/dev/null && info "Spotlight av – sparar CPU och disk. Slå på igen: sudo mdutil -a -i on"
+  warn "OBS: det gäller ALLA anslutna volymer, även externa diskar och Time Machine-diskar."
+  if confirm "Stäng av Spotlight på alla volymer?"; then
+    sudo mdutil -a -i off >/dev/null && info "Spotlight av – sparar CPU och disk. Slå på igen: sudo mdutil -a -i on"
+  fi
 else
   log "4. Spotlight lämnas på (kör med --spotlight-av om du aldrig söker filer på den här datorn)"
 fi
@@ -77,15 +86,25 @@ echo
 log "5. Program som startar automatiskt"
 
 info "Inloggningsobjekt just nu:"
-osascript -e 'tell application "System Events" to get the name of every login item' 2>/dev/null | sed 's/^/    /'
+if OBJEKT="$(osascript -e 'tell application "System Events" to get the name of every login item' 2>/dev/null)"; then
+  if [ -n "$OBJEKT" ]; then
+    printf '%s\n' "$OBJEKT" | sed 's/^/    /'
+  else
+    info "    (inga)"
+  fi
+else
+  warn "Kunde inte läsa listan (kräver Automation-behörighet; fungerar inte över SSH)."
+  info "  Titta själv i Systeminställningar > Allmänt > Inloggningsobjekt."
+fi
 info "Ta bort ett: Systeminställningar > Allmänt > Inloggningsobjekt, eller be Claude."
 echo
 
 BACKUP_DIR="$HOME/macmini-avstangda-startprogram"
+
 granska_katalog() {
   # $1 = katalog, $2 = "user" (din användare), "sysagent" (alla användare)
-  #      eller "daemon" (systemtjänst)
-  local katalog="$1" typ="$2" plist etikett
+  #      eller "daemon" (systemtjänst – stängs av utan att flytta filen)
+  local katalog="$1" typ="$2" plist etikett dest etikett_i_fil
   [ -d "$katalog" ] || return 0
   for plist in "$katalog"/*.plist; do
     [ -e "$plist" ] || continue
@@ -93,23 +112,46 @@ granska_katalog() {
     case "$etikett" in
       com.apple.*) continue ;;  # rör aldrig Apples egna
       homebrew.*|com.anthropic.*|org.homeassistant.*|com.philipawad.*) continue ;;  # våra egna tjänster
+      com.tailscale.*|com.zerotier.*|com.teamviewer.*|com.anydesk.*|net.openvpn.*|com.wireguard.*|com.logmein.*)
+        warn "Hoppar över '$etikett' – fjärråtkomst/VPN, stäng inte av den härifrån."
+        continue ;;
     esac
+
+    info "Startprogram: $etikett"
+    info "  Fil: $plist"
+    info "  Kör:"
+    { defaults read "$plist" Program 2>/dev/null || defaults read "$plist" ProgramArguments 2>/dev/null; } | head -5 | sed 's/^/    /'
+
+    if [ "$typ" = "daemon" ]; then
+      warn "  Detta är en systemtjänst. Är det ett VPN- eller fjärrstyrningsprogram"
+      warn "  och du är ansluten på distans just nu: svara N."
+      if confirm "Stäng av '$etikett' från och med nästa omstart? (ångras med launchctl enable)"; then
+        etikett_i_fil="$(defaults read "$plist" Label 2>/dev/null || echo "$etikett")"
+        sudo launchctl disable "system/$etikett_i_fil"
+        info "Avstängd från nästa omstart. Tjänsten som kör nu påverkas inte."
+        info "Ångra: sudo launchctl enable system/$etikett_i_fil"
+      fi
+      continue
+    fi
+
+    # user/sysagent: stäng av nu och flytta undan filen (säkerhetskopieras per källa)
+    if [ "$typ" = "user" ]; then
+      dest="$BACKUP_DIR/user-agents"
+    else
+      dest="$BACKUP_DIR/library-agents"
+    fi
+    if [ -e "$dest/$(basename "$plist")" ]; then
+      warn "Hoppar över '$etikett' – det finns redan en säkerhetskopia i $dest. Flytta undan den först."
+      continue
+    fi
     if confirm "Stäng av startprogrammet '$etikett'? (säkerhetskopieras, går att ångra)"; then
-      mkdir -p "$BACKUP_DIR"
-      case "$typ" in
-        user)
-          launchctl bootout "gui/$(id -u)" "$plist" 2>/dev/null
-          mv "$plist" "$BACKUP_DIR/" && info "Avstängd. Kopia i $BACKUP_DIR"
-          ;;
-        sysagent)
-          launchctl bootout "gui/$(id -u)" "$plist" 2>/dev/null
-          sudo mv "$plist" "$BACKUP_DIR/" && info "Avstängd. Kopia i $BACKUP_DIR"
-          ;;
-        daemon)
-          sudo launchctl bootout system "$plist" 2>/dev/null
-          sudo mv "$plist" "$BACKUP_DIR/" && info "Avstängd. Kopia i $BACKUP_DIR"
-          ;;
-      esac
+      mkdir -p "$dest"
+      launchctl bootout "gui/$(id -u)" "$plist" 2>/dev/null
+      if [ "$typ" = "user" ]; then
+        mv "$plist" "$dest/" && info "Avstängd. Ångra: mv '$dest/$(basename "$plist")' '$katalog/' och starta om."
+      else
+        sudo mv "$plist" "$dest/" && info "Avstängd. Ångra: sudo mv '$dest/$(basename "$plist")' '$katalog/' och starta om."
+      fi
     fi
   done
 }
@@ -118,22 +160,38 @@ info "Nu går vi igenom tredjeparts-startprogram ett i taget (svara N om du är 
 granska_katalog "$HOME/Library/LaunchAgents" user
 granska_katalog "/Library/LaunchAgents" sysagent
 granska_katalog "/Library/LaunchDaemons" daemon
-info "Ångra: flytta tillbaka filen från $BACKUP_DIR och starta om datorn."
 echo
 
 # --- 6. Sådant som måste göras i Systeminställningar ------------------------
 log "6. Två saker att göra själv (engångsgrej, i Systeminställningar):"
-warn "AUTOMATISK INLOGGNING: Allmänt > Användare och grupper > Logga in automatiskt."
+warn "FILEVAULT AV FÖRST: Integritet och säkerhet > FileVault > Stäng av."
+info "  Med FileVault på stannar datorn på lösenordsskärmen efter strömavbrott,"
+info "  och automatisk inloggning är utgråad tills FileVault är av."
+warn "AUTOMATISK INLOGGNING: Användare och grupper > 'Logga in automatiskt som' > välj din användare."
 info "  Utan den startar inte dina program (Home Assistant m.m.) förrän någon loggat in efter omstart."
-warn "FILEVAULT: bör vara AV på en huvudlös server (Integritet och säkerhet > FileVault)."
-info "  Med FileVault på stannar datorn på lösenordsskärmen efter strömavbrott."
 echo
 
 log "Optimering klar! Starta om datorn när du är klar med alla skript."
 info "Nästa steg: ./04-network.sh gör datorn synlig och nåbar i nätverket."
 echo
-info "ÅNGRA-LATHUND:"
-info "  Sömn på igen:        sudo pmset -a sleep 10"
-info "  Spotlight på igen:   sudo mdutil -a -i on"
-info "  Dock-animationer:    defaults delete com.apple.dock autohide; killall Dock"
-info "  Startprogram:        flytta tillbaka från $BACKUP_DIR"
+info "ÅNGRA-LATHUND (defaults delete kan klaga om en nyckel aldrig sattes – ofarligt):"
+info "  Energi (sömn, Wake on LAN, autostart m.m.) till standard:"
+info "      sudo pmset restoredefaults"
+info "  Auto-uppdateringar av igen (en rad per nyckel):"
+info "      sudo defaults delete /Library/Preferences/com.apple.SoftwareUpdate AutomaticCheckEnabled"
+info "      (samma för AutomaticDownload, CriticalUpdateInstall, ConfigDataInstall)"
+info "  Animationer och App Nap på igen:"
+info "      defaults delete com.apple.dock launchanim"
+info "      defaults delete com.apple.dock expose-animation-duration"
+info "      defaults delete NSGlobalDomain NSAutomaticWindowAnimationsEnabled"
+info "      defaults delete NSGlobalDomain NSAppSleepDisabled; killall Dock"
+info "  Dock alltid synlig igen:  defaults delete com.apple.dock autohide; killall Dock"
+info "  Kraschrutor på igen:      defaults delete com.apple.CrashReporter DialogType"
+info "  Rörelse/genomskinlighet:  defaults delete com.apple.universalaccess reduceMotion"
+info "                            defaults delete com.apple.universalaccess reduceTransparency"
+info "  Spotlight på igen (alla volymer):  sudo mdutil -a -i on"
+info "  Startprogram (agenter): flytta tillbaka från $BACKUP_DIR"
+info "      user-agents/    → ~/Library/LaunchAgents/          (vanlig mv)"
+info "      library-agents/ → /Library/LaunchAgents/           (kräver sudo mv)"
+info "      ... och starta om datorn."
+info "  Systemtjänster (daemons): sudo launchctl enable system/<namn> och starta om."

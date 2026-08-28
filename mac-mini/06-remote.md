@@ -65,9 +65,13 @@ Samma sak funkar mot `pi`.
 
 | Behov | Lösning |
 |---|---|
-| Slänga över en fil snabbt | `scp fil.txt mini:` (eller dra-och-släpp i Finder → Gå → Anslut till server → `sftp://macmini.local`) |
-| Mappar som alltid är synkade överallt | **Syncthing** – `brew install syncthing && brew services start syncthing` på Mac, `sudo apt install syncthing` på Pi. Öppna http://localhost:8384 och para ihop enheterna. |
+| Slänga över en fil snabbt | `scp fil.txt mini:` – vill du dra-och-släppa: använd Cyberduck eller FileZilla med `sftp://macmini.local` (Finders "Anslut till server" klarar inte sftp). Alternativ för Finder: slå på Fildelning (SMB) i Systeminställningar → Allmänt → Delning och anslut via `smb://macmini.local`. |
+| Mappar som alltid är synkade överallt | **Syncthing** – på Mac: `brew install syncthing && brew services start syncthing`. På Pi: `sudo apt install syncthing && sudo systemctl enable --now syncthing@pi` (byt `pi` om din användare heter annat). |
 | Kod | **Git + GitHub** – pusha från en dator, `git pull` på nästa. Claude hjälper dig med kommandona. |
+
+Syncthings inställningssida (http://localhost:8384) går bara att öppna på
+respektive maskin. För en skärmlös Pi: kör `ssh -L 8385:localhost:8384 pi` från
+din vanliga dator och öppna http://localhost:8385 – så parar du ihop enheterna.
 
 ## 6. Se minins skärm
 

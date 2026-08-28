@@ -24,7 +24,7 @@ while true; do
   echo "  q) Avsluta"
   echo
   printf 'Välj: '
-  read -r val
+  read -r val || { echo; exit 0; }
 
   case "$val" in
     1) "$SCRIPT_DIR/01-audit.sh" ;;
@@ -43,16 +43,28 @@ while true; do
     5) "$SCRIPT_DIR/05-stack.sh" ;;
     6) "$SCRIPT_DIR/07-maintenance.sh" ;;
     a|A)
-      "$SCRIPT_DIR/01-audit.sh" || break
+      if ! "$SCRIPT_DIR/01-audit.sh"; then
+        err "Steg 1 (inventering) misslyckades – åtgärda felet ovan och försök igen."
+        continue
+      fi
       "$SCRIPT_DIR/02-cleanup.sh"
       if confirm "Det där var en torrkörning. Städa på riktigt nu?"; then
         "$SCRIPT_DIR/02-cleanup.sh" --kör
       fi
-      "$SCRIPT_DIR/03-optimize.sh"
+      if ! "$SCRIPT_DIR/03-optimize.sh"; then
+        err "Steg 3 (optimering) misslyckades – åtgärda felet ovan och kör steget igen från menyn."
+        continue
+      fi
       printf 'Vilket namn ska datorn ha i nätverket? [macmini] '
       read -r namn
-      "$SCRIPT_DIR/04-network.sh" "${namn:-macmini}"
-      "$SCRIPT_DIR/05-stack.sh"
+      if ! "$SCRIPT_DIR/04-network.sh" "${namn:-macmini}"; then
+        err "Steg 4 (nätverk) misslyckades – åtgärda felet ovan och kör steget igen från menyn."
+        continue
+      fi
+      if ! "$SCRIPT_DIR/05-stack.sh"; then
+        err "Steg 5 (installation) misslyckades – åtgärda felet ovan och kör steget igen från menyn."
+        continue
+      fi
       echo
       log "Hela flödet är klart! Starta om datorn och läs sedan 06-remote.md."
       ;;

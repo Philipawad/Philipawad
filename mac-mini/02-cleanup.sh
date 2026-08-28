@@ -3,7 +3,9 @@
 #
 # SÄKERT SOM STANDARD: utan flaggor körs en TORRKÖRNING som bara visar vad som
 # skulle tas bort. Kör med --kör för att städa på riktigt. Varje steg frågar
-# innan något raderas, och skriptet rör ALDRIG dina dokument, bilder eller filer.
+# innan något raderas, och skriptet rör ALDRIG dokument, bilder eller filer du
+# behållit – med ett enda undantag: steg 4 kan tömma papperskorgen, och bara
+# om du uttryckligen svarar ja.
 #
 #   ./02-cleanup.sh          # torrkörning – visar bara
 #   ./02-cleanup.sh --kör    # städar på riktigt (frågar per steg)
@@ -29,7 +31,8 @@ echo
 # --- 1. Homebrew -------------------------------------------------------------
 if have brew; then
   log "1. Homebrew: rensar gamla versioner och nedladdningar"
-  info "Att rensa: $(brew cleanup -n 2>/dev/null | tail -1)"
+  SAMMANFATTNING="$(brew cleanup -n 2>/dev/null | tail -1)"
+  info "Att rensa: ${SAMMANFATTNING:-ingenting – redan rent}"
   if confirm "Kör 'brew cleanup' och 'brew autoremove'?"; then
     run brew cleanup --prune=all
     run brew autoremove
@@ -59,9 +62,21 @@ echo
 
 # --- 4. Papperskorgen --------------------------------------------------------
 log "4. Papperskorgen"
-info "~/.Trash: $(dir_size "$HOME/.Trash")"
-if confirm "Töm papperskorgen? (går INTE att ångra)"; then
-  run /bin/sh -c 'rm -rf "$HOME/.Trash/"* 2>/dev/null; true'
+if ! ls -A "$HOME/.Trash" >/dev/null 2>&1; then
+  warn "Terminalen får inte läsa papperskorgen (macOS-skydd)."
+  info "  Töm den via Finder i stället, eller ge Terminal 'Full diskåtkomst'"
+  info "  (Systeminställningar > Integritet och säkerhet) och kör om skriptet."
+elif [ -z "$(ls -A "$HOME/.Trash" 2>/dev/null)" ]; then
+  info "Papperskorgen är redan tom."
+else
+  info "~/.Trash: $(dir_size "$HOME/.Trash")"
+  if confirm "Töm papperskorgen? (går INTE att ångra)"; then
+    # Finder tömmer med sina egna rättigheter och tar även dolda filer.
+    # Första gången frågar macOS om Terminal får styra Finder – svara Tillåt.
+    if ! run osascript -e 'tell application "Finder" to empty trash'; then
+      warn "Gick inte (kör du över SSH utan inloggad skärm? Töm via Skärmdelning eller Finder)."
+    fi
+  fi
 fi
 echo
 
@@ -93,6 +108,10 @@ for rad in \
 do
   verktyg="${rad%%|*}"
   kommando="${rad#*|}"
+  # Apples pip3-skal utan kommandoradsverktyg skulle öppna en installationsruta.
+  if [ "$verktyg" = "pip3" ] && [ "$(command -v pip3)" = "/usr/bin/pip3" ] && ! xcode-select -p >/dev/null 2>&1; then
+    continue
+  fi
   if have "$verktyg"; then
     if confirm "Rensa ${verktyg}-cachen? ($kommando)"; then
       run /bin/sh -c "$kommando"
@@ -104,8 +123,9 @@ echo
 # --- 7. Docker ---------------------------------------------------------------
 if have docker && docker info >/dev/null 2>&1; then
   log "7. Docker: oanvända avbilder och byggcache"
-  if confirm "Kör 'docker system prune -f'? (rör inte containrar som används, t.ex. Home Assistant)"; then
-    run docker system prune -f
+  if confirm "Rensa oanvända Docker-avbilder och byggcache? (rör aldrig containrar, t.ex. Home Assistant)"; then
+    run docker image prune -f
+    run docker builder prune -f
   fi
 else
   log "7. Docker kör inte just nu – hoppar över."

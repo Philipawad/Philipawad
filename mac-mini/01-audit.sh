@@ -73,7 +73,20 @@ ps -Ao pid,pmem,pcpu,comm -m 2>/dev/null | head -20 >> "$RAPPORT"
 
 # --- Sådant som startar automatiskt -----------------------------------------
 section "INLOGGNINGSOBJEKT (program som startar vid inloggning)"
-osascript -e 'tell application "System Events" to get the name of every login item' >> "$RAPPORT" 2>&1
+if OBJEKT="$(osascript -e 'tell application "System Events" to get the name of every login item' 2>/dev/null)"; then
+  if [ -n "$OBJEKT" ]; then
+    printf '%s\n' "$OBJEKT" >> "$RAPPORT"
+  else
+    echo "Inga inloggningsobjekt hittades." >> "$RAPPORT"
+  fi
+else
+  {
+    echo "Kunde inte läsa inloggningsobjekt (kräver Automation-behörighet i"
+    echo "Systeminställningar > Integritet och säkerhet > Automation; fungerar inte över SSH)."
+    echo "Kolla i stället Systeminställningar > Allmänt > Inloggningsobjekt."
+    echo "Nästa avsnitt (TREDJEPARTS-STARTPROGRAM) listar ändå det mesta som startar automatiskt."
+  } >> "$RAPPORT"
+fi
 
 section "TREDJEPARTS-STARTPROGRAM (launch agents/daemons, ej Apples egna)"
 {
@@ -130,8 +143,11 @@ section "NÄTVERK"
 
 section "DELNINGSTJÄNSTER"
 {
-  # Kräver Full diskåtkomst för Terminal på nyare macOS – felet är ofarligt.
-  echo "Fjärrinloggning (SSH): $(sudo -n systemsetup -getremotelogin 2>/dev/null || echo 'okänt – kolla i Systeminställningar > Allmänt > Delning')"
+  if launchctl print system/com.openssh.sshd >/dev/null 2>&1; then
+    echo "Fjärrinloggning (SSH): på"
+  else
+    echo "Fjärrinloggning (SSH): av (eller okänt)"
+  fi
   if launchctl print system/com.apple.screensharing >/dev/null 2>&1; then
     echo "Skärmdelning: på"
   else

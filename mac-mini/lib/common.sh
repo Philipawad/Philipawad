@@ -28,6 +28,8 @@ require_macos() {
 }
 
 # DRY_RUN=1 → visa bara vad som skulle göras, ändra ingenting.
+# (Stöds fullt ut av 02-cleanup.sh. Övriga skript ändrar på riktigt och vägrar
+#  därför hellre köra med DRY_RUN=1 än att låtsas – de kontrollerar det själva.)
 DRY_RUN="${DRY_RUN:-0}"
 
 run() {
