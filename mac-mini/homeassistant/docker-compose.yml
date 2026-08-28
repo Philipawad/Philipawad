@@ -1,0 +1,33 @@
+# Home Assistant på Mac mini (körs i Colima/Docker).
+# Filen kopieras till ~/homeassistant/docker-compose.yml av 05-stack.sh.
+#
+# Starta:   cd ~/homeassistant && docker compose up -d
+# Stoppa:   cd ~/homeassistant && docker compose down
+# Loggar:   cd ~/homeassistant && docker compose logs -f
+# Uppdatera HA: docker compose pull && docker compose up -d
+
+services:
+  homeassistant:
+    container_name: homeassistant
+    image: ghcr.io/home-assistant/home-assistant:stable
+    restart: unless-stopped
+    environment:
+      - TZ=Europe/Stockholm
+    volumes:
+      - ./config:/config
+      - /etc/localtime:/etc/localtime:ro
+    ports:
+      # Webbgränssnittet
+      - "8123:8123"
+      # Behöver du fler portar (t.ex. för en integration)? Lägg till dem här,
+      # lägg till samma port i ~/.colima/_lima/_config/override.yaml (annars
+      # nås den bara från minin själv), och kör:
+      #   docker compose up -d && colima restart
+    # OBS 1: "network_mode: host" fungerar inte som väntat på macOS (Docker kör
+    # i en virtuell maskin). Automatisk upptäckt av enheter via mDNS kan därför
+    # vara begränsad – lägg till sådana integrationer manuellt med IP-adress,
+    # eller fråga Claude om HomeKit/mDNS-repeater-lösningar.
+    # OBS 2: USB-enheter (Zigbee/Z-Wave-stickor) kan INTE kopplas in här –
+    # Colimas virtuella maskin saknar USB-stöd. Låt radion sitta i din Pi och
+    # dela den över nätverket (ser2net/Zigbee2MQTT), eller använd en
+    # nätverksansluten koordinator. En "devices:"-rad fungerar alltså inte.

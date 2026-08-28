@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- MALL: kör ett Python-program som tjänst (startar vid inloggning, startar
+     om vid krasch).
+
+     Så här använder du mallen (byt "mitt-projekt" mot ditt projektnamn):
+     1. Kopiera filen:
+        cp com.philipawad.pythonapp.plist.mall ~/Library/LaunchAgents/com.philipawad.mitt-projekt.plist
+     2. Öppna kopian och byt ut ALLA "mitt-projekt" samt "DITTNAMN" (= din
+        användare, kör 'whoami' om du är osäker).
+     3. Starta tjänsten:
+        launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.philipawad.mitt-projekt.plist
+     4. Loggen hamnar i ~/Library/Logs/mitt-projekt.log
+
+     Stoppa: launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.philipawad.mitt-projekt.plist
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.philipawad.mitt-projekt</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <!-- zsh -lc läser ~/.zprofile, där 05-stack.sh lagt Homebrew (uv) och
+             claude i PATH. Byt inte till bash – då hittas inte uv. -->
+        <string>/bin/zsh</string>
+        <string>-lc</string>
+        <string>cd /Users/DITTNAMN/python-projekt/mitt-projekt &amp;&amp; exec uv run python main.py</string>
+    </array>
+
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+
+    <key>StandardOutPath</key>
+    <string>/Users/DITTNAMN/Library/Logs/mitt-projekt.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/DITTNAMN/Library/Logs/mitt-projekt.log</string>
+</dict>
+</plist>
